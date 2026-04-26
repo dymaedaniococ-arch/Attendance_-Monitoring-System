@@ -1,0 +1,464 @@
+import java.io.*;
+    import java.util.*;
+    import java.time.LocalDate;
+
+    class Student {
+        String id;
+        String name;
+        int streak;
+        int totalDays;
+        int presentDays;
+
+        Student(String id, String name) {
+            this.id = id;
+            this.name = name;
+            this.streak = 0;
+            this.totalDays = 0;
+            this.presentDays = 0;
+        }
+
+        double getAttendancePercentage() {
+            if (totalDays == 0) return 100.0;
+            return (presentDays * 100.0) / totalDays;
+        }
+    }
+
+    public class AttendanceSystem {
+        static Scanner sc = new Scanner(System.in);
+        static ArrayList<Student> students = new ArrayList<>();
+        static HashMap<String, HashMap<String, String>> attendance = new HashMap<>();
+        
+        // Database for teacher accounts
+        static HashMap<String, String> teacherAccounts = new HashMap<>();
+        static HashMap<String, String> teacherSections = new HashMap<>(); 
+        static final String TEACHER_FILE = "teachers.txt";
+        static String currentTeacher = null; 
+        
+        // HARDCODED ADMIN CREDENTIALS
+        static final String ADMIN_USER = "GROUP2ADMIN";
+        static final String ADMIN_PASS = "ADMIN12345";
+
+        public static void main(String[] args) {
+            loadTeacherAccounts();
+            
+            boolean exitProgram = false;
+
+            while (!exitProgram) {
+                System.out.println("\n^=============ATTENDANCE MONITORING SYSTEM==============^");
+                System.out.println("1. TEACHER ACCOUNT LOGIN");
+                System.out.println("2. ADMIN ACCOUNT LOGIN");
+                System.out.println("3. EXIT");
+                System.out.print("CHOICES # : ");
+
+                int choice = 0;
+                if (sc.hasNextInt()) {
+                    choice = sc.nextInt();
+                    sc.nextLine();
+                } else {
+                    sc.nextLine();
+                    System.out.println("INVALID input! Enter 1-3.");
+                    continue;
+                }
+
+                switch (choice) {
+                    case 1:
+                        if (teacherAccounts.isEmpty()) {
+                            System.out.println("No teacher accounts found. Please ask Admin to create one.");
+                        } else {
+                            if (teacherLogin()) {
+                                loadStudents();
+                                loadAttendance();
+                                teacherMenu();
+                                clearSessionData();
+                            }
+                        }
+                        break;
+                    case 2:
+                        if (adminLogin()) {
+                            adminMenu();
+                        }
+                        break;
+                    case 3:
+                        exitProgram = true;
+                        System.out.println("Exiting program...");
+                        break;
+                    default:
+                        System.out.println("Invalid Choice.");
+                }
+            }
+        }
+
+        // ================= ACCOUNT MANAGEMENTS =================
+        
+        static void loadTeacherAccounts() {
+            File file = new File(TEACHER_FILE);
+            if (!file.exists()) return;
+            try (Scanner fileScanner = new Scanner(file)) {
+                while (fileScanner.hasNextLine()) {
+                    String line = fileScanner.nextLine();
+                    String[] parts = line.split(",");
+                    if (parts.length >= 2) {
+                        teacherAccounts.put(parts[0], parts[1]);
+                        teacherSections.put(parts[0], parts.length == 3 ? parts[2] : "Unassigned");
+                    }
+                }
+            } catch (Exception e) {
+                System.out.println("Error loading teacher credentials.");
+            }
+        }
+
+        static void saveAllTeachers() {
+            try (BufferedWriter bw = new BufferedWriter(new FileWriter(TEACHER_FILE))) {
+                for (String username : teacherAccounts.keySet()) {
+                    String pass = teacherAccounts.get(username);
+                    String sec = teacherSections.getOrDefault(username, "Unassigned");
+                    bw.write(username + "," + pass + "," + sec);
+                    bw.newLine();
+                }
+            } catch (Exception e) {
+                System.out.println("Error saving teacher credentials.");
+            }
+        }
+
+        static boolean adminLogin() {
+            System.out.println("\n===== ADMIN LOGIN =====");
+            System.out.print("Username (Type 'E' to Cancel): ");
+            String username = sc.nextLine().trim();
+            if (username.equalsIgnoreCase("E")) { System.out.println("Cancelled."); return false; }
+            
+            System.out.print("Password: ");
+            String password = sc.nextLine().trim();
+
+            if (username.equals(ADMIN_USER) && password.equals(ADMIN_PASS)) {
+                System.out.println("Login Successful. Welcome, Admin!");
+                return true;
+            } else {
+                System.out.println("Invalid Admin credentials.");
+                return false;
+            }
+        }
+
+        static boolean teacherLogin() {
+            System.out.println("\n===== TEACHER LOGIN =====");
+            System.out.print("Username (Type 'E' to Cancel): ");
+            String username = sc.nextLine().trim();
+            if (username.equalsIgnoreCase("E")) { System.out.println("Cancelled."); return false; }
+
+            System.out.print("Password: ");
+            String password = sc.nextLine().trim();
+
+            if (teacherAccounts.containsKey(username) && teacherAccounts.get(username).equals(password)) {
+                System.out.println("Login Successful. Welcome, " + username + "!");
+                currentTeacher = username;
+                return true;
+            } else {
+                System.out.println("Invalid Teacher credentials.");
+                return false;
+            }
+        }
+
+        // ================= MENUS =================
+        
+        static void adminMenu() {
+            boolean logout = false;
+            while (!logout) {
+                System.out.println("\n===== ADMIN MENU =====");
+                System.out.println("1. Create Teacher Account");
+                System.out.println("2. Register Student to a Class");
+                System.out.println("3. Remove/Delete Student from a Class");
+                System.out.println("4. View Teacher's Class / Search Students");
+                System.out.println("5. Manage/Assign Section to Teacher");
+                System.out.println("6. View / Edit Teacher Account Details (Name, Password)");
+                System.out.println("7. Logout");
+                System.out.print("CHOICES # : ");
+
+                int choice = 0;
+                if (sc.hasNextInt()) {
+                    choice = sc.nextInt();
+                    sc.nextLine();
+                } else {
+                    sc.nextLine();
+                    System.out.println("Invalid input. Please enter 1-7.");
+                    continue;
+                }
+
+                switch (choice) {
+                    case 1: createTeacherAccount(); break;
+                    case 2: manageClassRecords("register"); break;
+                    case 3: manageClassRecords("delete"); break; 
+                    case 4: searchTeacherStudents(); break;
+                    case 5: manageSection(); break;
+                    case 6: manageTeacherAccountDetails(); break;
+                    case 7:
+                        logout = true;
+                        System.out.println("Admin logged out.");
+                        break;
+                    default: 
+                        System.out.println("Invalid selection.");
+                }
+            }
+        }
+
+        static void teacherMenu() {
+            boolean logout = false;
+            while (!logout) {
+                String sectionName = teacherSections.getOrDefault(currentTeacher, "Unassigned");
+                System.out.println("\n===== TEACHER MENU (" + currentTeacher + " | Sec: " + sectionName + ") =====");
+                System.out.println("1. Check/Record Attendance");
+                System.out.println("2. View Students");
+                System.out.println("3. View All Attendance Records");
+                System.out.println("4. View Attendance by Specific Date");
+                System.out.println("5. Streak Leaderboard");
+                System.out.println("6. Logout");
+                System.out.print("CHOICES # : ");
+
+                int choice = 0;
+                if (sc.hasNextInt()) {
+                    choice = sc.nextInt();
+                    sc.nextLine();
+                } else {
+                    sc.nextLine();
+                    System.out.println("Invalid input. Please enter 1-6.");
+                    continue;
+                }
+
+                switch (choice) {
+                    case 1: recordAttendance(); saveAttendance(); saveStudents(); break;
+                    case 2: viewStudents(); break;
+                    case 3: viewAttendance(); break;
+                    case 4: viewAttendanceByDate(); break;
+                    case 5: showTopStreak(); break;
+                    case 6:
+                        logout = true;
+                        System.out.println("Teacher logged out.");
+                        break;
+                    default: System.out.println("Invalid selection.");
+                }
+            }
+        }
+
+        // ================= ADMIN FUNCTIONS =================
+
+        static void createTeacherAccount() {
+            System.out.println("\n===== CREATE TEACHER ACCOUNT =====");
+            String username;
+            while (true) {
+                System.out.print("Enter Teacher Username (Type 'E' to Cancel): ");
+                username = sc.nextLine().trim();
+                
+                if (username.equalsIgnoreCase("E")) {
+                    System.out.println("Cancelled account creation.");
+                    return;
+                }
+                
+                if (username.isEmpty()) System.out.println("Username cannot be empty!");
+                // UPDATED REGEX: Added a period (.) so it accepts formats like "Watson Humphrey T. Repaso"
+                else if (!username.matches("[a-zA-Z0-9_ .]+")) System.out.println("Invalid characters in username! Pwede lang ang letters, numbers, spaces, at period (.).");
+                else if (teacherAccounts.containsKey(username)) System.out.println("Username already exists!");
+                else break;
+            }
+
+            String password;
+            while (true) {
+                System.out.print("Enter Password (Type 'E' to Cancel): ");
+                password = sc.nextLine().trim();
+                if (password.equalsIgnoreCase("E")) { System.out.println("Cancelled."); return; }
+                if (password.isEmpty()) System.out.println("Password cannot be empty!");
+                else break;
+            }
+
+            String section;
+            while (true) {
+                System.out.print("Enter Section Name (Letters, Numbers, '-' only) or 'E' to Cancel: ");
+                section = sc.nextLine().trim();
+                if (section.equalsIgnoreCase("E")) { System.out.println("Cancelled."); return; }
+                if (section.isEmpty()) System.out.println("Section cannot be empty!");
+                else if (!section.matches("[a-zA-Z0-9-]+")) System.out.println("Invalid format! Letters, Numbers, at '-' lang ang pwede.");
+                else break;
+            }
+
+            teacherAccounts.put(username, password);
+            teacherSections.put(username, section);
+            saveAllTeachers();
+            System.out.println("Teacher account successfully created with Section: " + section);
+
+            System.out.print("Do you want to register students for " + username + " now? (Y/N): ");
+            if (sc.nextLine().trim().equalsIgnoreCase("Y")) {
+                currentTeacher = username;
+                loadStudents(); 
+                registerStudent();
+                saveStudents();
+                clearSessionData();
+            }
+        }
+
+        static void manageTeacherAccountDetails() {
+            if (teacherAccounts.isEmpty()) {
+                System.out.println("No teacher accounts exist yet.");
+                return;
+            }
+
+            System.out.println("\n===== VIEW / EDIT TEACHER ACCOUNT =====");
+            System.out.print("Enter Teacher Username to manage (Type 'E' to Cancel): ");
+            String tUser = sc.nextLine().trim();
+
+            if (tUser.equalsIgnoreCase("E")) return;
+
+            if (!teacherAccounts.containsKey(tUser)) {
+                System.out.println("Teacher account not found.");
+                return;
+            }
+
+            boolean back = false;
+            while (!back) {
+                System.out.println("\n--- ACCOUNT DETAILS ---");
+                System.out.println("Username : " + tUser);
+                System.out.println("Password : " + teacherAccounts.get(tUser)); // Recover password feature
+                System.out.println("Section  : " + teacherSections.getOrDefault(tUser, "Unassigned"));
+                System.out.println("-----------------------");
+                System.out.println("1. Change Username");
+                System.out.println("2. Change Password");
+                System.out.println("E. Back to Admin Menu");
+                System.out.print("CHOICES # : ");
+                
+                String choiceStr = sc.nextLine().trim().toUpperCase();
+                if (choiceStr.equals("E")) {
+                    back = true;
+                    continue;
+                }
+
+                if (choiceStr.equals("1")) {
+                    System.out.print("Enter New Username (Type 'E' to Cancel): ");
+                    String newName = sc.nextLine().trim();
+                    
+                    if (newName.equalsIgnoreCase("E")) continue;
+                    // UPDATED REGEX: Added period (.) here as well
+                    if (newName.isEmpty() || !newName.matches("[a-zA-Z0-9_ .]+")) {
+                        System.out.println("Invalid format. Use letters, numbers, periods, and spaces only.");
+                    } else if (teacherAccounts.containsKey(newName)) {
+                        System.out.println("Username already exists! Choose a different one.");
+                    } else {
+                        // Transfer data to new username map keys
+                        String oldPass = teacherAccounts.remove(tUser);
+                        String oldSec = teacherSections.remove(tUser);
+                        teacherAccounts.put(newName, oldPass);
+                        teacherSections.put(newName, oldSec);
+                        
+                        // Rename database files to avoid losing student records!
+                        File oldStudentFile = new File(tUser + "_students_db.txt");
+                        File newStudentFile = new File(newName + "_students_db.txt");
+                        if (oldStudentFile.exists()) oldStudentFile.renameTo(newStudentFile);
+
+                        File oldAttFile = new File(tUser + "_attendance_db.txt");
+                        File newAttFile = new File(newName + "_attendance_db.txt");
+                        if (oldAttFile.exists()) oldAttFile.renameTo(newAttFile);
+
+                        saveAllTeachers();
+                        System.out.println("Username successfully changed from '" + tUser + "' to '" + newName + "'");
+                        tUser = newName; // Update active variable
+                    }
+                } else if (choiceStr.equals("2")) {
+                    System.out.print("Enter New Password (Type 'E' to Cancel): ");
+                    String newPass = sc.nextLine().trim();
+                    if (newPass.equalsIgnoreCase("E")) continue;
+                    if (newPass.isEmpty()) {
+                        System.out.println("Password cannot be empty.");
+                    } else {
+                        teacherAccounts.put(tUser, newPass);
+                        saveAllTeachers();
+                        System.out.println("Password successfully updated!");
+                    }
+                } else {
+                    System.out.println("Invalid choice.");
+                }
+            }
+        }
+
+        static void manageClassRecords(String action) {
+            if (teacherAccounts.isEmpty()) {
+                System.out.println("No teacher accounts exist yet.");
+                return;
+            }
+
+            System.out.println("\n===== SELECT TEACHER ACCOUNT =====");
+            System.out.print("Enter Teacher Username to manage records (Type 'E' to Cancel): ");
+            String tUser = sc.nextLine().trim();
+
+            if (tUser.equalsIgnoreCase("E")) {
+                System.out.println("Action cancelled.");
+                return;
+            }
+
+            if (teacherAccounts.containsKey(tUser)) {
+                currentTeacher = tUser;
+                loadStudents();
+                loadAttendance();
+                
+                if (action.equals("register")) {
+                    registerStudent();
+                    saveStudents();
+                } else if (action.equals("delete")) {
+                    deleteStudent();
+                }
+
+                clearSessionData();
+            } else {
+                System.out.println("Teacher account not found.");
+            }
+        }
+
+        static void searchTeacherStudents() {
+            if (teacherAccounts.isEmpty()) {
+                System.out.println("No teacher accounts exist yet.");
+                return;
+            }
+
+            System.out.println("\n===== SEARCH TEACHER'S CLASS =====");
+            System.out.println("List of Registered Teachers:");
+            for (String t : teacherAccounts.keySet()) {
+                System.out.println(" -> " + t + " (Section: " + teacherSections.getOrDefault(t, "Unassigned") + ")");
+            }
+
+            System.out.print("\nEnter Teacher Username to view their students (Type 'E' to Cancel): ");
+            String tUser = sc.nextLine().trim();
+
+            if (tUser.equalsIgnoreCase("E")) {
+                System.out.println("Action cancelled.");
+                return;
+            }
+
+            if (teacherAccounts.containsKey(tUser)) {
+                currentTeacher = tUser;
+                loadStudents();
+                
+                System.out.println("\n===== CLASS LIST FOR: " + tUser + " =====");
+                if (students.isEmpty()) {
+                    System.out.println("No students registered in this class yet.");
+                } else {
+                    for (Student s : students) {
+                        System.out.printf("ID: %s | Name: %s\n", s.id, s.name);
+                    }
+                }
+                clearSessionData();
+            } else {
+                System.out.println("Teacher account not found.");
+            }
+        }
+
+        static void manageSection() {
+            System.out.println("\n===== MANAGE TEACHER'S SECTION =====");
+            System.out.print("Enter Teacher Username (Type 'E' to Cancel): ");
+            String tUser = sc.nextLine().trim();
+            
+            if (tUser.equalsIgnoreCase("E")) return;
+            
+            if (!teacherAccounts.containsKey(tUser)) {
+                System.out.println("Teacher not found!");
+                return;
+            }
+            
+            System.out.println("Current Section: " + teacherSections.getOrDefault(tUser, "Unassigned"));
+            
+            String newSection;
+            while (true) {
+                System.out.print("Enter new Section Name (Letters, Numbers, '-' only) or 'E' to Cancel: ");
